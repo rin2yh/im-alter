@@ -12,13 +12,27 @@ const (
 	osStatusOK int32   = 0
 )
 
+var inputSourceAliases = map[string]string{
+	"abc":      "com.apple.keylayout.ABC",
+	"hiragana": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+	"us":       "com.apple.keylayout.US",
+}
+
 func selectSource(id string) error {
+	id = resolveInputSourceID(id)
 	api, err := loadInputSourceAPI()
 	if err != nil {
 		return err
 	}
 
 	return api.selectByID(id)
+}
+
+func resolveInputSourceID(id string) string {
+	if sourceID, ok := inputSourceAliases[id]; ok {
+		return sourceID
+	}
+	return id
 }
 
 func (api *inputSourceAPI) selectByID(id string) error {

@@ -1,6 +1,9 @@
 # im-alter
 
-Switch the macOS input source by ID.
+A command-line tool for switching input sources by ID or alias.
+
+> [!IMPORTANT]
+> Currently supports macOS only.
 
 ## Installation
 
@@ -14,13 +17,31 @@ mise use -g github:rin2yh/im-alter
 
 ## Usage
 
+```text
+im-alter {ALIAS|INPUT_SOURCE_ID}
+```
+
+### macOS
+
+Enable the input source in macOS before selecting it.
+
+Use an alias:
+
 ```sh
 im-alter abc
 ```
 
-Aliases: `abc` (ABC), `hiragana` (Japanese Romaji), and `us` (U.S.).
+| Alias | Input source |
+| --- | --- |
+| `abc` | ABC |
+| `hiragana` | Japanese Romaji |
+| `us` | U.S. |
 
-Enable the input source in macOS first. For other sources, pass the full input source ID.
+Or pass the full input source ID:
+
+```sh
+im-alter com.apple.keylayout.ABC
+```
 
 ## License
 
