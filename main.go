@@ -13,11 +13,11 @@ func main() {
 
 func run(args []string, stderr io.Writer, selectSource func(string) error) int {
 	if len(args) != 1 {
-		fmt.Fprintln(stderr, "usage: im-alter {ALIAS|INPUT_SOURCE_ID}")
+		_, _ = fmt.Fprintln(stderr, "usage: im-alter {ALIAS|INPUT_SOURCE_ID}")
 		return 2
 	}
 	if err := selectSource(args[0]); err != nil {
-		fmt.Fprintln(stderr, err)
+		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
 	return 0
