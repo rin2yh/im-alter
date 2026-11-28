@@ -67,3 +67,20 @@ func TestSelectByID(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveInputSourceID(t *testing.T) {
+	tests := map[string]string{
+		"abc":                     "com.apple.keylayout.ABC",
+		"hiragana":                "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+		"us":                      "com.apple.keylayout.US",
+		"com.apple.keylayout.ABC": "com.apple.keylayout.ABC",
+		"unknown":                 "unknown",
+		"ABC":                     "ABC",
+		"":                        "",
+	}
+	for input, want := range tests {
+		if got := resolveInputSourceID(input); got != want {
+			t.Errorf("resolveInputSourceID(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
