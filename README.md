@@ -2,7 +2,8 @@
 
 A command-line tool for switching input sources by ID or alias.
 
-Currently supports macOS.
+> [!IMPORTANT]
+> Currently supports macOS only.
 
 ## Installation
 
