@@ -4,15 +4,16 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestApply(t *testing.T) {
 	const (
-		window     uintptr = 10
-		imeWindow  uintptr = 20
-		japanese   uintptr = 0x04110411
-		us         uintptr = 0x04090409
-		failResult uintptr = 1
+		window    uintptr = 10
+		imeWindow uintptr = 20
+		japanese  uintptr = 0x04110411
+		us        uintptr = 0x04090409
+		never             = -1
 	)
 	type message struct{ hwnd, msg, wParam, lParam uintptr }
 	langChange := func(layout uintptr) message {
@@ -22,15 +23,24 @@ func TestApply(t *testing.T) {
 		return message{imeWindow, wmIMEControl, command, value}
 	}
 	type input struct {
-		source     inputSource
-		layouts    []uintptr
-		foreground uintptr
-		ime        uintptr
-		failOn     uintptr
+		source      inputSource
+		layouts     []uintptr
+		foreground  uintptr
+		ime         uintptr
+		layoutDelay int     // currentLayout calls that still report the old layout; never keeps it
+		ignore      uintptr // IME set command the fake IME ignores
+		drop        message // message the window does not accept
+		open, mode  uintptr // initial IME state
 	}
 	type want struct {
 		err      string
 		messages []message
+		sleeps   int
+	}
+	hiraganaMessages := []message{
+		langChange(japanese),
+		imeControl(imcSetOpenStatus, 1),
+		imeControl(imcSetConversionMode, imeConversionHiragana),
 	}
 	tests := []struct {
 		name  string
@@ -43,18 +53,46 @@ func TestApply(t *testing.T) {
 			want:  want{messages: []message{langChange(us)}},
 		},
 		{
+			name:  "layout changes after retries",
+			input: input{source: inputSource{layout: usLayout}, layouts: []uintptr{japanese, us}, foreground: window, layoutDelay: 3},
+			want:  want{messages: []message{langChange(us)}, sleeps: 3},
+		},
+		{
+			name:  "layout does not change",
+			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, layoutDelay: never},
+			want: want{
+				err:      fmt.Sprintf("select %q: keyboard layout did not change", "00000411"),
+				messages: []message{langChange(japanese)},
+				sleeps:   verifyAttempts - 1,
+			},
+		},
+		{
 			name:  "IME off",
-			input: input{source: inputSourceAliases["abc"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow},
+			input: input{source: inputSourceAliases["abc"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, open: 1, mode: imeConversionHiragana},
 			want:  want{messages: []message{langChange(japanese), imeControl(imcSetOpenStatus, 0)}},
 		},
 		{
 			name:  "hiragana",
-			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow},
-			want: want{messages: []message{
-				langChange(japanese),
-				imeControl(imcSetOpenStatus, 1),
-				imeControl(imcSetConversionMode, imeConversionHiragana),
-			}},
+			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, mode: 0x09},
+			want:  want{messages: hiraganaMessages},
+		},
+		{
+			name:  "open status does not change",
+			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, ignore: imcSetOpenStatus},
+			want: want{
+				err:      fmt.Sprintf("select %q: IME open status did not change", "00000411"),
+				messages: hiraganaMessages[:2],
+				sleeps:   verifyAttempts - 1,
+			},
+		},
+		{
+			name:  "conversion mode does not change",
+			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, mode: 0x09, ignore: imcSetConversionMode},
+			want: want{
+				err:      fmt.Sprintf("select %q: IME conversion mode did not change", "00000411"),
+				messages: hiraganaMessages,
+				sleeps:   verifyAttempts - 1,
+			},
 		},
 		{
 			name:  "enumeration failed",
@@ -74,47 +112,96 @@ func TestApply(t *testing.T) {
 		{
 			name:  "no IME window",
 			input: input{source: inputSourceAliases["abc"], layouts: []uintptr{japanese}, foreground: window},
-			want:  want{err: "could not find IME window", messages: []message{langChange(japanese)}},
-		},
-		{
-			name:  "open status failed",
-			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, failOn: imcSetOpenStatus},
 			want: want{
-				err:      fmt.Sprintf("set IME open status for %q", "00000411"),
-				messages: []message{langChange(japanese), imeControl(imcSetOpenStatus, 1)},
+				err:      fmt.Sprintf("select %q: could not find IME window", "00000411"),
+				messages: []message{langChange(japanese)},
 			},
 		},
 		{
-			name:  "conversion mode failed",
-			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, failOn: imcSetConversionMode},
+			name:  "layout request not delivered",
+			input: input{source: inputSource{layout: usLayout}, layouts: []uintptr{us}, foreground: window, drop: langChange(us)},
 			want: want{
-				err: fmt.Sprintf("set IME conversion mode for %q", "00000411"),
-				messages: []message{
-					langChange(japanese),
-					imeControl(imcSetOpenStatus, 1),
-					imeControl(imcSetConversionMode, imeConversionHiragana),
-				},
+				err:      fmt.Sprintf("select %q: request keyboard layout: window did not accept the message", "00000409"),
+				messages: []message{langChange(us)},
+			},
+		},
+		{
+			name:  "IME set not delivered",
+			input: input{source: inputSourceAliases["abc"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, drop: imeControl(imcSetOpenStatus, 0)},
+			want: want{
+				err:      fmt.Sprintf("select %q: set IME open status: window did not accept the message", "00000411"),
+				messages: []message{langChange(japanese), imeControl(imcSetOpenStatus, 0)},
+			},
+		},
+		{
+			name:  "IME query not delivered",
+			input: input{source: inputSourceAliases["abc"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, drop: imeControl(imcGetOpenStatus, 0)},
+			want: want{
+				err:      fmt.Sprintf("select %q: get IME open status: window did not accept the message", "00000411"),
+				messages: []message{langChange(japanese), imeControl(imcSetOpenStatus, 0)},
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var messages []message
+			var (
+				messages    []message
+				sleeps      int
+				layout      uintptr
+				pending     uintptr
+				layoutCalls int
+				open, mode  = tt.input.open, tt.input.mode
+			)
 			api := inputSourceAPI{
 				layoutList:       func() []uintptr { return tt.input.layouts },
 				foregroundWindow: func() uintptr { return tt.input.foreground },
+				currentLayout: func(hwnd uintptr) uintptr {
+					if hwnd != window {
+						t.Fatalf("layout requested for %d, want %d", hwnd, window)
+					}
+					layoutCalls++
+					if tt.input.layoutDelay != never && layoutCalls > tt.input.layoutDelay {
+						layout = pending
+					}
+					return layout
+				},
 				imeWindow: func(hwnd uintptr) uintptr {
 					if hwnd != window {
 						t.Fatalf("IME window requested for %d, want %d", hwnd, window)
 					}
 					return tt.input.ime
 				},
-				sendMessage: func(hwnd, msg, wParam, lParam uintptr) uintptr {
-					messages = append(messages, message{hwnd, msg, wParam, lParam})
-					if msg == wmIMEControl && wParam == tt.input.failOn {
-						return failResult
+				sendMessage: func(hwnd, msg, wParam, lParam uintptr) (uintptr, bool) {
+					m := message{hwnd, msg, wParam, lParam}
+					isQuery := msg == wmIMEControl && (wParam == imcGetOpenStatus || wParam == imcGetConversionMode)
+					if !isQuery {
+						messages = append(messages, m)
 					}
-					return 0
+					if m == tt.input.drop {
+						return 0, false
+					}
+					switch {
+					case msg == wmIMEControl && wParam == imcGetOpenStatus:
+						return open, true
+					case msg == wmIMEControl && wParam == imcGetConversionMode:
+						return mode, true
+					}
+					switch {
+					case msg == wmInputLangChangeRequest:
+						pending = lParam
+					case wParam == tt.input.ignore:
+					case wParam == imcSetOpenStatus:
+						open = lParam
+					case wParam == imcSetConversionMode:
+						mode = lParam
+					}
+					return 0, true
+				},
+				sleep: func(d time.Duration) {
+					if d != verifyInterval {
+						t.Fatalf("sleep(%v), want %v", d, verifyInterval)
+					}
+					sleeps++
 				},
 			}
 			err := api.apply(tt.input.source)
@@ -128,7 +215,24 @@ func TestApply(t *testing.T) {
 			if !reflect.DeepEqual(messages, tt.want.messages) {
 				t.Errorf("messages = %v, want %v", messages, tt.want.messages)
 			}
+			if sleeps != tt.want.sleeps {
+				t.Errorf("sleeps = %d, want %d", sleeps, tt.want.sleeps)
+			}
 		})
+	}
+}
+
+func TestIsHiragana(t *testing.T) {
+	tests := map[uintptr]bool{
+		0x19: true,
+		0x09: false,
+		0x1B: false,
+		0x00: false,
+	}
+	for mode, want := range tests {
+		if got := isHiragana(mode); got != want {
+			t.Errorf("isHiragana(%#x) = %t, want %t", mode, got, want)
+		}
 	}
 }
 
