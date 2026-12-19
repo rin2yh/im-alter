@@ -2,8 +2,7 @@
 
 A command-line tool for switching input sources by ID or alias.
 
-> [!IMPORTANT]
-> Currently supports macOS only.
+Supports macOS and Windows.
 
 ## Installation
 
@@ -41,6 +40,28 @@ Or pass the full input source ID:
 
 ```sh
 im-alter com.apple.keylayout.ABC
+```
+
+### Windows
+
+Add the keyboard layout in Windows before selecting it.
+
+Use an alias:
+
+```sh
+im-alter hiragana
+```
+
+| Alias | Input source |
+| --- | --- |
+| `abc` | Japanese IME, IME off |
+| `hiragana` | Japanese IME, Hiragana (Romaji) |
+| `us` | US keyboard |
+
+Or pass the keyboard layout ID (KLID):
+
+```sh
+im-alter 00000409
 ```
 
 ## License

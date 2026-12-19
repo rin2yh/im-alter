@@ -5,10 +5,13 @@ builds:
     binary: im-alter
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    goos: [darwin]
+    goos: [darwin, windows]
     goarch: [amd64, arm64]
 archives:
   - name_template: 'im-alter_v{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    format_overrides:
+      - goos: windows
+        formats: [zip]
     files:
       - LICENSE
       - README.md
