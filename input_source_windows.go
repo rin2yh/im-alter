@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strconv"
 	"syscall"
 	"time"
@@ -25,6 +26,7 @@ const (
 
 	smtoAbortIfHung   = 0x0002
 	sendTimeoutMillis = 1000
+	klNameLength      = 9
 
 	japaneseLayout = 0x00000411
 	usLayout       = 0x00000409
@@ -70,8 +72,14 @@ func resolveInputSource(id string) (inputSource, error) {
 	return inputSource{}, fmt.Errorf("no enabled input source with ID %q", id)
 }
 
+// keyboardLayout is an enabled layout handle (HKL) and its keyboard layout ID (KLID).
+type keyboardLayout struct {
+	hkl  uintptr
+	klid uint32
+}
+
 type inputSourceAPI struct {
-	layoutList       func() []uintptr
+	enabledLayouts   func() []keyboardLayout
 	foregroundWindow func() uintptr
 	currentLayout    func(window uintptr) uintptr
 	imeWindow        func(uintptr) uintptr
@@ -82,7 +90,7 @@ type inputSourceAPI struct {
 
 func (api *inputSourceAPI) apply(source inputSource) error {
 	id := fmt.Sprintf("%08X", source.layout)
-	layouts := api.layoutList()
+	layouts := api.enabledLayouts()
 	if len(layouts) == 0 {
 		return errors.New("could not enumerate enabled input sources")
 	}
@@ -175,14 +183,23 @@ func isHiragana(mode uintptr) bool {
 	return mode&imeConversionHiragana == imeConversionHiragana && mode&imeConversionKatakana == 0
 }
 
-// findLayout matches a KLID against the layout part (high word) of each enabled HKL.
-func findLayout(layouts []uintptr, layout uint32) (uintptr, bool) {
-	for _, hkl := range layouts {
-		if uint32(hkl)>>16 == layout {
-			return hkl, true
+// findLayout picks the enabled layout with the KLID, preferring one whose
+// language (the HKL's low word) matches the KLID's language.
+func findLayout(layouts []keyboardLayout, klid uint32) (uintptr, bool) {
+	var found uintptr
+	ok := false
+	for _, l := range layouts {
+		if l.klid != klid {
+			continue
+		}
+		if uint32(l.hkl)&0xFFFF == klid&0xFFFF {
+			return l.hkl, true
+		}
+		if !ok {
+			found, ok = l.hkl, true
 		}
 	}
-	return 0, false
+	return found, ok
 }
 
 func loadInputSourceAPI() *inputSourceAPI {
@@ -192,18 +209,43 @@ func loadInputSourceAPI() *inputSourceAPI {
 	getForegroundWindow := user32.NewProc("GetForegroundWindow")
 	getWindowThreadProcessID := user32.NewProc("GetWindowThreadProcessId")
 	getKeyboardLayout := user32.NewProc("GetKeyboardLayout")
+	activateKeyboardLayout := user32.NewProc("ActivateKeyboardLayout")
+	getKeyboardLayoutName := user32.NewProc("GetKeyboardLayoutNameW")
 	sendMessageTimeout := user32.NewProc("SendMessageTimeoutW")
 	immGetDefaultIMEWnd := imm32.NewProc("ImmGetDefaultIMEWnd")
 
 	return &inputSourceAPI{
-		layoutList: func() []uintptr {
+		enabledLayouts: func() []keyboardLayout {
 			n, _, _ := getKeyboardLayoutList.Call(0, 0)
 			if n == 0 {
 				return nil
 			}
 			list := make([]uintptr, n)
 			n, _, _ = getKeyboardLayoutList.Call(n, uintptr(unsafe.Pointer(&list[0])))
-			return list[:n]
+
+			// The KLID can only be read for the calling thread's active layout, so
+			// activate each layout on this thread only and restore it afterwards.
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			original, _, _ := getKeyboardLayout.Call(0)
+			defer activateKeyboardLayout.Call(original, 0) //nolint:errcheck // Best-effort restore of this thread's layout.
+
+			layouts := make([]keyboardLayout, 0, n)
+			for _, hkl := range list[:n] {
+				if activated, _, _ := activateKeyboardLayout.Call(hkl, 0); activated == 0 {
+					continue
+				}
+				name := make([]uint16, klNameLength)
+				if ok, _, _ := getKeyboardLayoutName.Call(uintptr(unsafe.Pointer(&name[0]))); ok == 0 {
+					continue
+				}
+				klid, err := strconv.ParseUint(syscall.UTF16ToString(name), 16, 32)
+				if err != nil {
+					continue
+				}
+				layouts = append(layouts, keyboardLayout{hkl: hkl, klid: uint32(klid)})
+			}
+			return layouts
 		},
 		foregroundWindow: func() uintptr {
 			window, _, _ := getForegroundWindow.Call()

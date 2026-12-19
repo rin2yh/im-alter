@@ -15,6 +15,8 @@ func TestApply(t *testing.T) {
 		us        uintptr = 0x04090409
 		never             = -1
 	)
+	jp := keyboardLayout{hkl: japanese, klid: japaneseLayout}
+	en := keyboardLayout{hkl: us, klid: usLayout}
 	type message struct{ hwnd, msg, wParam, lParam uintptr }
 	langChange := func(layout uintptr) message {
 		return message{window, wmInputLangChangeRequest, 0, layout}
@@ -24,7 +26,7 @@ func TestApply(t *testing.T) {
 	}
 	type input struct {
 		source      inputSource
-		layouts     []uintptr
+		layouts     []keyboardLayout
 		foreground  uintptr
 		ime         uintptr
 		layoutDelay int     // currentLayout calls that still report the old layout; never keeps it
@@ -49,17 +51,17 @@ func TestApply(t *testing.T) {
 	}{
 		{
 			name:  "layout only",
-			input: input{source: inputSource{layout: usLayout}, layouts: []uintptr{japanese, us}, foreground: window},
+			input: input{source: inputSource{layout: usLayout}, layouts: []keyboardLayout{jp, en}, foreground: window},
 			want:  want{messages: []message{langChange(us)}},
 		},
 		{
 			name:  "layout changes after retries",
-			input: input{source: inputSource{layout: usLayout}, layouts: []uintptr{japanese, us}, foreground: window, layoutDelay: 3},
+			input: input{source: inputSource{layout: usLayout}, layouts: []keyboardLayout{jp, en}, foreground: window, layoutDelay: 3},
 			want:  want{messages: []message{langChange(us)}, sleeps: 3},
 		},
 		{
 			name:  "layout does not change",
-			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, layoutDelay: never},
+			input: input{source: inputSourceAliases["hiragana"], layouts: []keyboardLayout{jp}, foreground: window, ime: imeWindow, layoutDelay: never},
 			want: want{
 				err:      fmt.Sprintf("select %q: keyboard layout did not change", "00000411"),
 				messages: []message{langChange(japanese)},
@@ -68,17 +70,17 @@ func TestApply(t *testing.T) {
 		},
 		{
 			name:  "IME off",
-			input: input{source: inputSourceAliases["abc"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, open: 1, mode: imeConversionHiragana},
+			input: input{source: inputSourceAliases["abc"], layouts: []keyboardLayout{jp}, foreground: window, ime: imeWindow, open: 1, mode: imeConversionHiragana},
 			want:  want{messages: []message{langChange(japanese), imeControl(imcSetOpenStatus, 0)}},
 		},
 		{
 			name:  "hiragana",
-			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, mode: 0x09},
+			input: input{source: inputSourceAliases["hiragana"], layouts: []keyboardLayout{jp}, foreground: window, ime: imeWindow, mode: 0x09},
 			want:  want{messages: hiraganaMessages},
 		},
 		{
 			name:  "open status does not change",
-			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, ignore: imcSetOpenStatus},
+			input: input{source: inputSourceAliases["hiragana"], layouts: []keyboardLayout{jp}, foreground: window, ime: imeWindow, ignore: imcSetOpenStatus},
 			want: want{
 				err:      fmt.Sprintf("select %q: IME open status did not change", "00000411"),
 				messages: hiraganaMessages[:2],
@@ -87,7 +89,7 @@ func TestApply(t *testing.T) {
 		},
 		{
 			name:  "conversion mode does not change",
-			input: input{source: inputSourceAliases["hiragana"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, mode: 0x09, ignore: imcSetConversionMode},
+			input: input{source: inputSourceAliases["hiragana"], layouts: []keyboardLayout{jp}, foreground: window, ime: imeWindow, mode: 0x09, ignore: imcSetConversionMode},
 			want: want{
 				err:      fmt.Sprintf("select %q: IME conversion mode did not change", "00000411"),
 				messages: hiraganaMessages,
@@ -101,17 +103,17 @@ func TestApply(t *testing.T) {
 		},
 		{
 			name:  "missing layout",
-			input: input{source: inputSource{layout: usLayout}, layouts: []uintptr{japanese}, foreground: window},
+			input: input{source: inputSource{layout: usLayout}, layouts: []keyboardLayout{jp}, foreground: window},
 			want:  want{err: fmt.Sprintf("no enabled input source with ID %q", "00000409")},
 		},
 		{
 			name:  "no foreground window",
-			input: input{source: inputSource{layout: usLayout}, layouts: []uintptr{us}},
+			input: input{source: inputSource{layout: usLayout}, layouts: []keyboardLayout{en}},
 			want:  want{err: "no foreground window"},
 		},
 		{
 			name:  "no IME window",
-			input: input{source: inputSourceAliases["abc"], layouts: []uintptr{japanese}, foreground: window},
+			input: input{source: inputSourceAliases["abc"], layouts: []keyboardLayout{jp}, foreground: window},
 			want: want{
 				err:      fmt.Sprintf("select %q: could not find IME window", "00000411"),
 				messages: []message{langChange(japanese)},
@@ -119,7 +121,7 @@ func TestApply(t *testing.T) {
 		},
 		{
 			name:  "layout request not delivered",
-			input: input{source: inputSource{layout: usLayout}, layouts: []uintptr{us}, foreground: window, drop: langChange(us)},
+			input: input{source: inputSource{layout: usLayout}, layouts: []keyboardLayout{en}, foreground: window, drop: langChange(us)},
 			want: want{
 				err:      fmt.Sprintf("select %q: request keyboard layout: window did not accept the message", "00000409"),
 				messages: []message{langChange(us)},
@@ -127,7 +129,7 @@ func TestApply(t *testing.T) {
 		},
 		{
 			name:  "IME set not delivered",
-			input: input{source: inputSourceAliases["abc"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, drop: imeControl(imcSetOpenStatus, 0)},
+			input: input{source: inputSourceAliases["abc"], layouts: []keyboardLayout{jp}, foreground: window, ime: imeWindow, drop: imeControl(imcSetOpenStatus, 0)},
 			want: want{
 				err:      fmt.Sprintf("select %q: set IME open status: window did not accept the message", "00000411"),
 				messages: []message{langChange(japanese), imeControl(imcSetOpenStatus, 0)},
@@ -135,7 +137,7 @@ func TestApply(t *testing.T) {
 		},
 		{
 			name:  "IME query not delivered",
-			input: input{source: inputSourceAliases["abc"], layouts: []uintptr{japanese}, foreground: window, ime: imeWindow, drop: imeControl(imcGetOpenStatus, 0)},
+			input: input{source: inputSourceAliases["abc"], layouts: []keyboardLayout{jp}, foreground: window, ime: imeWindow, drop: imeControl(imcGetOpenStatus, 0)},
 			want: want{
 				err:      fmt.Sprintf("select %q: get IME open status: window did not accept the message", "00000411"),
 				messages: []message{langChange(japanese), imeControl(imcSetOpenStatus, 0)},
@@ -153,7 +155,7 @@ func TestApply(t *testing.T) {
 				open, mode  = tt.input.open, tt.input.mode
 			)
 			api := inputSourceAPI{
-				layoutList:       func() []uintptr { return tt.input.layouts },
+				enabledLayouts:   func() []keyboardLayout { return tt.input.layouts },
 				foregroundWindow: func() uintptr { return tt.input.foreground },
 				currentLayout: func(hwnd uintptr) uintptr {
 					if hwnd != window {
@@ -217,6 +219,40 @@ func TestApply(t *testing.T) {
 			}
 			if sleeps != tt.want.sleeps {
 				t.Errorf("sleeps = %d, want %d", sleeps, tt.want.sleeps)
+			}
+		})
+	}
+}
+
+func TestFindLayout(t *testing.T) {
+	var (
+		japanese      = keyboardLayout{hkl: 0x04110411, klid: 0x00000411}
+		englishUS     = keyboardLayout{hkl: 0x04090409, klid: 0x00000409}
+		japaneseUS    = keyboardLayout{hkl: 0x04090411, klid: 0x00000409}
+		dvorak        = keyboardLayout{hkl: 0xF0020409, klid: 0x00010409}
+		international = keyboardLayout{hkl: 0xF0010409, klid: 0x00020409}
+	)
+	tests := []struct {
+		name    string
+		layouts []keyboardLayout
+		klid    uint32
+		want    uintptr
+		found   bool
+	}{
+		{name: "exact KLID", layouts: []keyboardLayout{japanese, englishUS}, klid: 0x00000411, want: 0x04110411, found: true},
+		{name: "Dvorak", layouts: []keyboardLayout{englishUS, dvorak, international}, klid: 0x00010409, want: 0xF0020409, found: true},
+		{name: "US International", layouts: []keyboardLayout{englishUS, dvorak, international}, klid: 0x00020409, want: 0xF0010409, found: true},
+		{name: "matching language preferred", layouts: []keyboardLayout{japaneseUS, englishUS}, klid: 0x00000409, want: 0x04090409, found: true},
+		{name: "matching language preferred in any order", layouts: []keyboardLayout{englishUS, japaneseUS}, klid: 0x00000409, want: 0x04090409, found: true},
+		{name: "other language as fallback", layouts: []keyboardLayout{japanese, japaneseUS}, klid: 0x00000409, want: 0x04090411, found: true},
+		{name: "not enabled", layouts: []keyboardLayout{japanese, englishUS}, klid: 0x00010409},
+		{name: "no layouts", klid: 0x00000409},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, found := findLayout(tt.layouts, tt.klid)
+			if got != tt.want || found != tt.found {
+				t.Errorf("findLayout = (%#x, %t), want (%#x, %t)", got, found, tt.want, tt.found)
 			}
 		})
 	}
