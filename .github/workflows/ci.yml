@@ -50,3 +50,35 @@ jobs:
           status=0
           "$RUNNER_TEMP/im-alter-arm64" || status=$?
           test "$status" -eq 2
+
+  build-windows:
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        goarch: [amd64, arm64]
+    env:
+      CGO_ENABLED: '0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9.3.0
+        if: matrix.goarch == 'amd64'
+        with:
+          version-file: .golangci-lint-version
+      - name: Test
+        if: matrix.goarch == 'amd64'
+        run: go test ./...
+      - name: Build for Windows
+        run: GOARCH=${{ matrix.goarch }} go build -trimpath -o "$RUNNER_TEMP/im-alter-${{ matrix.goarch }}.exe" .
+      - name: Check usage error
+        if: matrix.goarch == 'amd64'
+        run: |
+          status=0
+          "$RUNNER_TEMP/im-alter-amd64.exe" || status=$?
+          test "$status" -eq 2
