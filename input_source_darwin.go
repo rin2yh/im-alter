@@ -46,6 +46,11 @@ func (api *inputSourceAPI) selectByID(id string) error {
 	if err != nil {
 		return err
 	}
+	// Sources such as an input method that only hosts input modes are listed as
+	// enabled but rejected by TISSelectInputSource with a bare paramErr.
+	if capable := api.sourceProperty(source, api.selectCapableKey); capable != nullRef && !api.booleanValue(capable) {
+		return fmt.Errorf("input source %q is not selectable", id)
+	}
 	if status := api.selectInputSource(source); status != osStatusOK {
 		return fmt.Errorf("select %q: OSStatus %d", id, status)
 	}
@@ -54,6 +59,7 @@ func (api *inputSourceAPI) selectByID(id string) error {
 
 type inputSourceAPI struct {
 	idKey             uintptr
+	selectCapableKey  uintptr
 	createSourceList  func(uintptr, bool) uintptr
 	sourceProperty    func(uintptr, uintptr) uintptr
 	selectInputSource func(uintptr) int32
@@ -61,6 +67,7 @@ type inputSourceAPI struct {
 	arrayCount        func(uintptr) int
 	arrayValue        func(uintptr, int) uintptr
 	equal             func(uintptr, uintptr) bool
+	booleanValue      func(uintptr) bool
 	release           func(uintptr)
 }
 
@@ -91,13 +98,18 @@ func loadInputSourceAPI() (*inputSourceAPI, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, err := purego.Dlsym(carbon, "kTISPropertyInputSourceID")
-	if err != nil {
-		return nil, err
+	api := &inputSourceAPI{}
+	for name, key := range map[string]*uintptr{
+		"kTISPropertyInputSourceID":              &api.idKey,
+		"kTISPropertyInputSourceIsSelectCapable": &api.selectCapableKey,
+	} {
+		addr, err := purego.Dlsym(carbon, name)
+		if err != nil {
+			return nil, err
+		}
+		// The exported variable contains the CFStringRef used as the property key.
+		*key = *(*uintptr)(unsafe.Pointer(addr)) //nolint:govet // Dlsym returns the address of the framework global.
 	}
-
-	// The exported variable contains the CFStringRef used as the property key.
-	api := &inputSourceAPI{idKey: *(*uintptr)(unsafe.Pointer(key))} //nolint:govet // Dlsym returns the address of the framework global.
 	purego.RegisterLibFunc(&api.createSourceList, carbon, "TISCreateInputSourceList")
 	purego.RegisterLibFunc(&api.sourceProperty, carbon, "TISGetInputSourceProperty")
 	purego.RegisterLibFunc(&api.selectInputSource, carbon, "TISSelectInputSource")
@@ -105,6 +117,7 @@ func loadInputSourceAPI() (*inputSourceAPI, error) {
 	purego.RegisterLibFunc(&api.arrayCount, cf, "CFArrayGetCount")
 	purego.RegisterLibFunc(&api.arrayValue, cf, "CFArrayGetValueAtIndex")
 	purego.RegisterLibFunc(&api.equal, cf, "CFEqual")
+	purego.RegisterLibFunc(&api.booleanValue, cf, "CFBooleanGetValue")
 	purego.RegisterLibFunc(&api.release, cf, "CFRelease")
 	return api, nil
 }
