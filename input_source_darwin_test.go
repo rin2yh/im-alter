@@ -11,12 +11,17 @@ func TestSelectByID(t *testing.T) {
 		listRef   uintptr = 1
 		queryRef  uintptr = 2
 		sourceRef uintptr = 3
+		trueRef   uintptr = 4
+		falseRef  uintptr = 5
+		idKey     uintptr = 6
+		capKey    uintptr = 7
 	)
 	type input struct {
 		id           string
 		sourceList   uintptr
 		queryString  uintptr
 		sourceID     uintptr
+		capable      uintptr
 		selectStatus int32
 	}
 	type want struct {
@@ -28,23 +33,33 @@ func TestSelectByID(t *testing.T) {
 		input input
 		want  want
 	}{
-		{name: "select match", input: input{id: id, sourceList: listRef, queryString: queryRef, sourceID: queryRef, selectStatus: osStatusOK}, want: want{selected: true}},
+		{name: "select match", input: input{id: id, sourceList: listRef, queryString: queryRef, sourceID: queryRef, capable: trueRef, selectStatus: osStatusOK}, want: want{selected: true}},
+		{name: "select without selectability", input: input{id: id, sourceList: listRef, queryString: queryRef, sourceID: queryRef, selectStatus: osStatusOK}, want: want{selected: true}},
+		{name: "not selectable", input: input{id: id, sourceList: listRef, queryString: queryRef, sourceID: queryRef, capable: falseRef}, want: want{err: fmt.Sprintf("input source %q is not selectable", id)}},
 		{name: "enumeration failed", input: input{id: id}, want: want{err: "could not enumerate enabled input sources"}},
 		{name: "invalid ID", input: input{id: "\xff", sourceList: listRef}, want: want{err: "invalid UTF-8 input source ID"}},
 		{name: "missing ID", input: input{id: id, sourceList: listRef, queryString: queryRef}, want: want{err: fmt.Sprintf("no enabled input source with ID %q", id)}},
-		{name: "selection failed", input: input{id: id, sourceList: listRef, queryString: queryRef, sourceID: queryRef, selectStatus: -50}, want: want{err: fmt.Sprintf("select %q: OSStatus -50", id), selected: true}},
+		{name: "selection failed", input: input{id: id, sourceList: listRef, queryString: queryRef, sourceID: queryRef, capable: trueRef, selectStatus: -50}, want: want{err: fmt.Sprintf("select %q: OSStatus -50", id), selected: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			selected := false
 			api := inputSourceAPI{
+				idKey:            idKey,
+				selectCapableKey: capKey,
 				createSourceList: func(uintptr, bool) uintptr { return tt.input.sourceList },
 				stringFromUTF8:   func(uintptr, string, uint32) uintptr { return tt.input.queryString },
 				arrayCount:       func(uintptr) int { return 1 },
 				arrayValue:       func(uintptr, int) uintptr { return sourceRef },
-				sourceProperty:   func(uintptr, uintptr) uintptr { return tt.input.sourceID },
-				equal:            func(left, right uintptr) bool { return left == right },
-				release:          func(uintptr) {},
+				sourceProperty: func(_, key uintptr) uintptr {
+					if key == capKey {
+						return tt.input.capable
+					}
+					return tt.input.sourceID
+				},
+				equal:        func(left, right uintptr) bool { return left == right },
+				booleanValue: func(value uintptr) bool { return value == trueRef },
+				release:      func(uintptr) {},
 				selectInputSource: func(source uintptr) int32 {
 					if source != sourceRef {
 						t.Fatalf("selected source = %d, want %d", source, sourceRef)
