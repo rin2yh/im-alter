@@ -98,17 +98,20 @@ func loadInputSourceAPI() (*inputSourceAPI, error) {
 	if err != nil {
 		return nil, err
 	}
-	api := &inputSourceAPI{}
-	for name, key := range map[string]*uintptr{
-		"kTISPropertyInputSourceID":              &api.idKey,
-		"kTISPropertyInputSourceIsSelectCapable": &api.selectCapableKey,
-	} {
+	// Each exported variable contains the CFStringRef used as a property key.
+	propertyKey := func(name string) (uintptr, error) {
 		addr, err := purego.Dlsym(carbon, name)
 		if err != nil {
-			return nil, err
+			return nullRef, err
 		}
-		// The exported variable contains the CFStringRef used as the property key.
-		*key = *(*uintptr)(unsafe.Pointer(addr)) //nolint:govet // Dlsym returns the address of the framework global.
+		return *(*uintptr)(unsafe.Pointer(addr)), nil //nolint:govet // Dlsym returns the address of the framework global.
+	}
+	api := &inputSourceAPI{}
+	if api.idKey, err = propertyKey("kTISPropertyInputSourceID"); err != nil {
+		return nil, err
+	}
+	if api.selectCapableKey, err = propertyKey("kTISPropertyInputSourceIsSelectCapable"); err != nil {
+		return nil, err
 	}
 	purego.RegisterLibFunc(&api.createSourceList, carbon, "TISCreateInputSourceList")
 	purego.RegisterLibFunc(&api.sourceProperty, carbon, "TISGetInputSourceProperty")

@@ -35,7 +35,7 @@ func TestSelectByID(t *testing.T) {
 	}{
 		{name: "select match", input: input{id: id, sourceList: listRef, queryString: queryRef, sourceID: queryRef, capable: trueRef, selectStatus: osStatusOK}, want: want{selected: true}},
 		{name: "select without selectability", input: input{id: id, sourceList: listRef, queryString: queryRef, sourceID: queryRef, selectStatus: osStatusOK}, want: want{selected: true}},
-		{name: "not selectable", input: input{id: id, sourceList: listRef, queryString: queryRef, sourceID: queryRef, capable: falseRef, selectStatus: -50}, want: want{err: fmt.Sprintf("input source %q is not selectable", id)}},
+		{name: "not selectable", input: input{id: id, sourceList: listRef, queryString: queryRef, sourceID: queryRef, capable: falseRef}, want: want{err: fmt.Sprintf("input source %q is not selectable", id)}},
 		{name: "enumeration failed", input: input{id: id}, want: want{err: "could not enumerate enabled input sources"}},
 		{name: "invalid ID", input: input{id: "\xff", sourceList: listRef}, want: want{err: "invalid UTF-8 input source ID"}},
 		{name: "missing ID", input: input{id: id, sourceList: listRef, queryString: queryRef}, want: want{err: fmt.Sprintf("no enabled input source with ID %q", id)}},
