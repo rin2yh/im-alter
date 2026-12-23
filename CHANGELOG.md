@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.2.2](https://github.com/rin2yh/im-alter/compare/v0.2.1...v0.2.2) - 2026-12-23
+
+- ci: ignore tagpr commits in commitlint by @rin2yh in https://github.com/rin2yh/im-alter/pull/34
+
 ## [v0.2.1](https://github.com/rin2yh/im-alter/compare/v0.2.0...v0.2.1) - 2026-12-23
 
 - chore(deps): update golangci/golangci-lint-action action to v10 by @renovate[bot] in https://github.com/rin2yh/im-alter/pull/30
