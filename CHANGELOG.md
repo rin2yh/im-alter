@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.2.1](https://github.com/rin2yh/im-alter/compare/v0.2.0...v0.2.1) - 2026-12-23
+
+- chore(deps): update golangci/golangci-lint-action action to v10 by @renovate[bot] in https://github.com/rin2yh/im-alter/pull/30
+- fix: report non-selectable macOS input sources clearly by @rin2yh in https://github.com/rin2yh/im-alter/pull/33
+
 ## [v0.2.0](https://github.com/rin2yh/im-alter/compare/v0.1.0...v0.2.0) - 2026-12-20
 
 - refactor: separate CLI handling from macOS input source selection by @rin2yh in https://github.com/rin2yh/im-alter/pull/25
